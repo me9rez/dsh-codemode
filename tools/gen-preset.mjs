@@ -105,11 +105,11 @@ const EXTRA_ROWS = [
  * skill root instead of failing — the preset keeps working, `dsh-doc` is simply
  * not listed.
  */
-const PORTABLE_SKILL_DIR_EXPRESSION = "(() => { const nfs = process.getBuiltinModule('node:fs'); const np = process.getBuiltinModule('node:path'); const roots = [];"
+const PORTABLE_SKILL_DIR_EXPRESSION = "(() => { const nfs = process.getBuiltinModule('node:fs'); const np = process.getBuiltinModule('node:path'); const roots = []; const dirs = [];"
   + " try { roots.push(np.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json'))); } catch {}"
   + " if (process.resourcesPath) roots.push(np.join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-agent-preset'));"
   + " if (process.env.DSH_INSTALL_DIR) roots.push(np.resolve(process.env.DSH_INSTALL_DIR, '..', 'dsh-agent-preset'));"
-  + ' for (const root of roots) { const dir = np.join(root, \'skills\'); if (nfs.existsSync(dir)) return [dir]; } return []; })()';
+  + ' for (const root of roots) { const dir = np.join(root, \'skills\'); if (nfs.existsSync(dir)) { dirs.push(dir); break; } } return dirs; })()';
 
 /**
  * Replace the shipped `customSkillDirs` value with {@link PORTABLE_SKILL_DIR_EXPRESSION}.
@@ -130,10 +130,12 @@ function portabilizeSkillDirs(lines) {
     if (line.trim() !== '' && line.match(/^\s*/)[0].length <= indent) break;
     end += 1;
   }
+  // The expression returns the whole `string[]`. A list-item expression whose
+  // value is an array nests it (`[[dir]]`), which `skill-filesystem` rejects
+  // with `expected string but got ...` and fails the whole preset (issue #3).
   return [
     ...lines.slice(0, startAt),
-    `${' '.repeat(indent)}customSkillDirs:`,
-    `${' '.repeat(indent + 2)}- !!js ${PORTABLE_SKILL_DIR_EXPRESSION}`,
+    `${' '.repeat(indent)}customSkillDirs: !!js ${PORTABLE_SKILL_DIR_EXPRESSION}`,
     ...lines.slice(end),
   ];
 }
