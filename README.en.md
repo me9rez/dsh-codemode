@@ -90,6 +90,9 @@ behaviour (omit a key, or set it to `null`, to take the default):
 | `runToolName` | `code_run` | Name of this package's transport tool (the reserved `run_code` is unavailable) |
 | `searchLimit` | `8` | Default rows returned by `code_tools_search` |
 | `maxDescriptionChars` | `240` | Truncation length for descriptions in listings |
+| `staticCatalog` | `true` | Render a **static catalog** of the masked tools (name + parameter keys + one-line description) into the Code Mode section. The model calls `tools.<name>(...)` directly instead of searching first; full schemas are still fetched on demand with `code_tools_describe`. Set `false` for the old namespace-count-only surface |
+| `catalogLimit` | `60` | Maximum rows in the static catalog; the remainder is pointed to list / search |
+| `catalogParamKeys` | `true` | List parameter key names in the catalog (full JSON schemas are never included) |
 | `maxParallelSubCalls` | `10` | Concurrent read-only sub-calls allowed inside one program |
 | `guard` | `true` | Reject model-direct calls to masked tools |
 | `sdkSection` | `true` | Inject / replace the Code Mode section |

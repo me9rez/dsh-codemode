@@ -30,7 +30,8 @@ profile 级插件、按 agent 注册的工具集）被挡在**模型上下文之
 
 | 插件线 | 目标 DSH | 程序入口 |
 |---|---|---|
-| `0.3.x`（`main`） | **0.2.2-rc.5 及以后** | 本包自带 `code_run` 传输 + **插件自带的 `ToolExecutor`**（遮蔽的唯一接缝） |
+| `0.4.x`（本次 fork，`main`） | **DSH 0.3.0-rc.1 及以后** | 自定义 **root registry**（`ctx.tools.setRoot`）+ 自写 `code_run` 传输；不再依赖 `dsh-tool-executor-native` |
+| `0.3.x`（上游历史） | **0.2.2-rc.5 及以后** | 本包自带 `code_run` 传输 + **插件自带的 `ToolExecutor`**（遮蔽的唯一接缝） |
 | `0.2.x`（分支 `0.2.x`） | **0.2.1 整线**（`>=0.2.1-alpha.5 <0.2.2-0`） | 本包自带 `code_run` 传输；遮蔽靠预设行 `mode: native` + `system-prompt/assemble` 瀑布 |
 | `0.1.x`（分支 `0.1.x`） | 0.2.0-rc.2 | 内置 `run_code`（由 `both` 附带），本包不注册传输 |
 
@@ -76,6 +77,9 @@ dsh plugin --profile desktop add "link:<path-to-the-checkout>"
 | `runToolName` | `code_run` | 本包传输工具的名称（不可用保留名 `run_code`） |
 | `searchLimit` | `8` | `code_tools_search` 默认返回的行数 |
 | `maxDescriptionChars` | `240` | 列表中描述文本的截断长度 |
+| `staticCatalog` | `true` | 在 Code Mode 说明段渲染被遮蔽工具的**静态目录**（名字 + 参数键 + 一句话）。模型可直接 `tools.<name>(...)`，不必先 `code_tools_search`；完整 schema 仍按需 `code_tools_describe`。设为 `false` 回到旧的「只给命名空间计数」形态 |
+| `catalogLimit` | `60` | 静态目录最多列多少条；超出部分提示改用 list / search |
+| `catalogParamKeys` | `true` | 目录里是否列出参数键名（始终不列完整 JSON Schema） |
 | `maxParallelSubCalls` | `10` | 一个程序内可并发的只读子调用上限 |
 | `guard` | `true` | 拒绝模型对被遮蔽工具的直接调用 |
 | `sdkSection` | `true` | 注入 / 替换 Code Mode 说明段落 |

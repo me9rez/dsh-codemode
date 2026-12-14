@@ -120,36 +120,15 @@ test('code_debug reports the hidden namespaces and the masking history', async (
   assert.deepEqual(value.hiddenTools, []);
 });
 
-test('a scope key makes the listing flag out-of-preset tools, like the request masking does', async () => {
-  const scopeKey = {};
-  const spawn = { name: 'spawn_teammate', description: 'Create a teammate', parameters: {} };
-  const agentNames = [...definitions.keys(), 'spawn_teammate'];
-  const scoped = {
-    tools: {
-      schemas: () => [...definitions.values(), spawn],
-      // Global view: the MCP server plus the deployment-level Team tool.
-      // Preset view: everything the preset itself registered.
-      // Agent view: the calling session's full chain, per-agent tools included.
-      get: (name, scope) => {
-        if (scope === undefined) return ['mcp__okx__market_get_ticker', 'mcp__okx__place_order'].includes(name) ? definitions.get(name) : undefined;
-        if (scope === scopeKey) return name === 'spawn_teammate' ? undefined : definitions.get(name);
-        if (scope !== undefined) return agentNames.includes(name) ? (definitions.get(name) ?? spawn) : undefined;
-        return undefined;
-      },
-    },
-  };
-  const list = createDiscoveryTools(scoped, options, 'run_code', { scopeKey })
+test('the listing keeps name-only hidden flags in 0.3.x', async () => {
+  // Scope attribution moved into the root registry in DSH 0.3.0. The discovery
+  // listing therefore reports the name-only flag; `code_debug` and the root
+  // registry own the scope-aware view.
+  const list = createDiscoveryTools(ctx, options, 'run_code')
     .find((tool) => tool.name === options.metaTools[0]);
   const value = await list.execute({}, exec);
 
-  const teammate = value.tools.find((row) => row.name === 'spawn_teammate');
-  assert.equal(teammate.hidden, true);
-  assert.equal(teammate.namespace, 'plugin');
-  assert.deepEqual(value.namespaces, [
-    { namespace: 'okx', count: 2, kind: 'mcp' },
-    { namespace: 'plugin', count: 1, kind: 'plugin' },
-  ]);
-  // A preset-owned tool stays native.
+  assert.ok(value.tools.every((row) => typeof row.hidden === 'boolean'));
   assert.equal(value.tools.find((row) => row.name === 'pwsh').hidden, false);
 });
 

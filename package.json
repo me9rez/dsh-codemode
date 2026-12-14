@@ -1,7 +1,7 @@
 {
   "name": "dsh-codemode",
-  "version": "0.3.1",
-  "description": "Code Mode preset for DeepSeek Harness: tools the preset's own composition does not register (MCP servers, profile-level plugins, per-agent tool sets) are kept out of context, and a plugin-owned code_run transport discovers and calls them.",
+  "version": "0.4.0",
+  "description": "Code Mode preset for DeepSeek Harness 0.3.x: the preset installs a root registry that keeps standard tools native, holds MCP / out-of-preset tools out of the model catalog, and leaves them callable from a code_run program.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -27,11 +27,8 @@
     }
   },
   "engines": {
-    "node": ">=22",
-    "dsh": "^0.2.2-rc.5"
-  },
-  "dependencies": {
-    "@deepseek-ai/dsh-tool-executor-native": "^0.2.2-rc.5"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.1"
   },
   "keywords": [
     "dsh",
@@ -55,6 +52,9 @@
     "access": "public"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
     "js-yaml": "^4.3.2"
   }
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildCatalogRows,
   buildCodemodeSectionText,
   filterAssemblyTools,
   isAlwaysNativeName,
@@ -40,6 +41,9 @@ test('normalizeConfig applies defaults and honors overrides', () => {
   assert.equal(options.nativeScope, true);
   assert.deepEqual(options.nativeTools, []);
   assert.deepEqual(options.hiddenTools, []);
+  assert.equal(options.staticCatalog, true);
+  assert.equal(options.catalogLimit, 60);
+  assert.equal(options.catalogParamKeys, true);
 
   const custom = normalizeConfig({ hiddenPrefixes: ['mcp__', 'browser_'], searchLimit: 3, guard: false, debug: false });
   assert.deepEqual(custom.hiddenPrefixes, ['mcp__', 'browser_']);
@@ -248,4 +252,54 @@ test('buildCodemodeSectionText names the plugin bucket by exact name', () => {
 test('buildCodemodeSectionText degrades cleanly with nothing hidden', () => {
   const text = buildCodemodeSectionText({ hidden: { total: 0, namespaces: [] } });
   assert.match(text, /No masked tools are connected right now/);
+});
+
+test('buildCatalogRows keeps names, truncated descriptions and parameter keys only', () => {
+  const definitions = [
+    {
+      name: 'mcp__okx__market_get_ticker',
+      description: 'Latest price for an instrument',
+      parameters: { type: 'object', properties: { instId: { type: 'string' } }, required: ['instId'] },
+    },
+    { name: 'spawn_teammate', description: 'Create a teammate', parameters: { type: 'object', properties: {} } },
+    { name: 'code_tools_search', description: 'Discovery tool', parameters: {} },
+  ];
+  const catalog = buildCatalogRows(definitions, options);
+  assert.equal(catalog.total, 2);
+  assert.deepEqual(catalog.rows.map((row) => row.name), ['mcp__okx__market_get_ticker', 'spawn_teammate']);
+  assert.deepEqual(catalog.rows[0].keys, ['instId']);
+  assert.deepEqual(catalog.rows[1].keys, []);
+  assert.doesNotMatch(JSON.stringify(catalog), /"parameters"/);
+
+  const capped = buildCatalogRows(definitions, normalizeConfig({ catalogLimit: 1 }));
+  assert.equal(capped.total, 2);
+  assert.equal(capped.rows.length, 1);
+
+  const noKeys = buildCatalogRows(definitions, normalizeConfig({ catalogParamKeys: false }));
+  assert.deepEqual(noKeys.rows[0].keys, []);
+});
+
+test('buildCodemodeSectionText renders a static catalog when one is supplied', () => {
+  const hidden = summarizeHidden(['mcp__okx__market_get_ticker', 'mcp__okx__place_order'], options);
+  const catalog = {
+    rows: [
+      { name: 'mcp__okx__market_get_ticker', description: 'Latest price', keys: ['instId'], required: ['instId'] },
+      { name: 'mcp__okx__place_order', description: 'Place an order', keys: ['instId', 'side'], required: ['instId'] },
+    ],
+    total: 2,
+  };
+  const text = buildCodemodeSectionText({ hidden, metaTools: options.metaTools, catalog });
+  assert.match(text, /### Hidden tool catalog/);
+  assert.match(text, /- `mcp__okx__market_get_ticker`\(instId\*\) — Latest price/);
+  assert.match(text, /- `mcp__okx__place_order`\(instId\*, side\) — Place an order/);
+  assert.match(text, /tools\["mcp__okx__market_get_ticker"\]/);
+  assert.doesNotMatch(text, /"parameters"/);
+});
+
+test('buildCodemodeSectionText falls back to namespace counts without a catalog', () => {
+  const hidden = summarizeHidden(['mcp__okx__market_get_ticker', 'mcp__okx__place_order'], options);
+  const text = buildCodemodeSectionText({ hidden, metaTools: options.metaTools });
+  assert.match(text, /### Masked tools/);
+  assert.match(text, /`okx` \(MCP server\) — 2 tool\(s\)/);
+  assert.doesNotMatch(text, /market_get_ticker/);
 });
