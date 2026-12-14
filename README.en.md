@@ -1,171 +1,171 @@
 # dsh-codemode
 
-[简体中文](./README.md) | **English**
+A **Code Mode preset for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.3.x**:
+standard tools stay natively callable, while every tool this preset does not own
+(MCP servers, profile-level plugins, per-Agent tool sets) is kept out of the model's
+tool list, shown in a static catalog, and called from inside a `code_run` program.
 
-A **Code Mode** agent preset for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
-the standard tools stay natively callable, while **every tool this preset does not
-own** (MCP tools, profile-level plugin bundles, per-agent tool sets) is kept **out
-of the model's context** and reached on demand from inside a program through one
-extra tool, `code_run`.
+Independently maintained after a fork of
+[MuWinds/dsh-codemode](https://github.com/MuWinds/dsh-codemode); ported to the DSH
+0.3.0 root-registry architecture.
 
-Modelled on pi's codemode (`mode: on` + deferred MCP exposure), implemented on
-top of DSH's own PTC runtime instead of a hand-rolled sandbox.
+## What it is for
 
-## What it does
+In normal mode every visible tool puts its full JSON Schema into the request. With
+many tools (MCP, plugins, subagent sets) that schema text dominates context and
+cost. The built-in PTC mode goes the other way: only `run_code` is exposed and every
+tool is called from a program.
 
-Pick the `codemode` mode for a session and:
+dsh-codemode sits in between:
 
-- **The standard tools are the standard mode's**, natively callable, unchanged.
-- **Everything the preset does not own is discovered and called from inside a
-  program, keeping the fixed context cost down:**
+- **standard tools** (`pwsh`, `read`, `write`, `glob`, …) stay native and directly callable;
+- **everything else** leaves the tool list but appears in a static catalog with
+  name, parameter keys, and a one-line description;
+- full schemas are fetched on demand with `code_tools_describe` inside `code_run`;
+- a program can `await tools.<name>({...})` any registered tool, masked ones included.
 
-  ```js
-  const { tools: hits } = await tools.code_tools_search({ query: 'okx ticker', limit: 5 })
-  // hits[0].name, hits[0].description, hits[0].parameters (full JSON Schema)
-  return await tools[hits[0].name]({ instId: 'BTC-USDT' })
-  ```
+## Versus the built-in PTC mode
 
-  The rule is **registration scope**, not a name prefix: the preset's own plugin
-  rows register in the preset's scope and stay native, while MCP servers and
-  profile-level bundles live in the global layer and per-agent tool sets (Agent
-  Teams, schedule) land in the agent layer — both are masked. The name rules
-  (`hiddenPrefixes`, `hiddenTools`, `nativeTools`) still apply, for exceptions.
-
-Every other mode (`standard`, `ptc`, `minimal`, `cordis`) is untouched: tools keep
-their native presentation there.
-
-## Version lines
-
-| Plugin line | Target DSH | Program entry |
+| | Built-in PTC | dsh-codemode |
 |---|---|---|
-| `0.3.x` (`main`) | **0.2.2-rc.5 and later** | this package's `code_run` transport **plus its own `ToolExecutor`** — the only seam that still masks |
-| `0.2.x` (branch `0.2.x`) | **the whole 0.2.1 line** (`>=0.2.1-alpha.5 <0.2.2-0`) | this package's `code_run` transport; masking rides the preset row `mode: native` plus the `system-prompt/assemble` waterfall |
-| `0.1.x` (branch `0.1.x`) | 0.2.0-rc.2, which still has `mode: both` | the built-in `run_code` that `both` adds; this package registers no transport |
+| Model-visible tools | `run_code` only | standard tools + `code_run` |
+| Everything else | program-only | catalog-visible, program-callable |
+| Tool listing | full TypeScript SDK | name + parameter keys + one line |
+| Discovery | the SDK is the list | static catalog + `code_tools_list/search/describe` |
+| Fits | many tools, fully programmatic | keep common tools native, hide the long tail |
 
-All three lines behave the same way: standard tools stay native, and everything
-outside the preset's own list (MCP, profile-level plugins, per-agent tool sets) is
-reached only from inside a program.
+One root per scope: the two modes do not stack.
 
-**Why `0.2.x` and `0.3.x` are separate lines.** DSH `0.2.2-alpha.2` reworked tool
-presentation, and four load-bearing assumptions of the `0.2.x` line broke at
-once — all of them silently:
+## How it works (DSH 0.3.x)
 
-| `0.2.x` relied on | 0.2.2+ reality |
-|---|---|
-| `assembly.tools` inside the `system-prompt/assemble` waterfall | no longer passed in; `tools` is re-attached from the provider after the waterfall, so a listener cannot change it |
-| `ctx.tools.execute({callId,name,arguments,...})` | takes a batch `{calls,agent,signal}` |
-| `ctx.tools.executionMode(input)` | removed; moved to `ToolExecutionPipeline.executionMode()` |
-| preset row `@deepseek-ai/dsh-agent-tool-presentation` `mode:native` | the package is deprecated and no longer a dependency of `dsh-web-app`/`dsh-base`; when absent the row `never started`, which **fails the whole preset activation** |
-| snapshot row `dsh-tool-subagent-control/list-agents` | that subpath is no longer exported, which also fails preset activation |
+```text
+ctx.tools.setRoot(CodemodeRootRegistry)
+  ├─ getAll(scope)   -> standard tools + code_run   (model tool list)
+  └─ get(name, scope) -> every registration          (program dispatch)
+```
 
-`0.3.x` switches the seam to a **plugin-owned `ToolExecutor`**
-(`ctx.tools.setExecutor()`): the registry asks the scope's executor for the
-model-facing schemas, so `describe()` *is* the request surface — exactly what
-masking needs, and a more legitimate owner of that surface than the old hook.
-Install and configuration are identical across lines; the recipe is in
-[docs/internals.en.md](./docs/internals.en.md#verification).
+- `getAll()` is the model-facing catalog, so masking happens there; `get()` does not
+  filter, which keeps masked tools executable by a program sub-call.
+- Masking combines name rules (`metaTools`, `hiddenPrefixes`, `hiddenTools`,
+  `nativeTools`) with scope attribution (global / preset / agent layers).
+- A model-direct call to a masked name fails as `UNKNOWN_TOOL` because it is not in
+  that step's `ToolStep` — no extra runtime denial is needed.
+- `@deepseek-ai/dsh-tool-executor-native` is no longer required.
 
 ## Install
 
-![alt text](image.png)
+This is a **preset package**, not a regular plugin.
 
-For local development, point `link:` at the checkout instead:
+1. Add it to the profile's dependencies (local dev with `link:`, or the GitHub repo):
 
-```powershell
-dsh plugin --profile desktop add "link:<path-to-the-checkout>"
-```
+   ```powershell
+   dsh plugin --profile desktop add "link:C:\path\to\dsh-codemode"
+   # or
+   dsh plugin --profile desktop add "github:me9rez/dsh-codemode"
+   ```
+
+2. Add the `preset-codemode` entry from the package's `cordis.patch.yml` to the
+   profile's `cordis.patch.yml`:
+
+   ```yaml
+   - insert:
+       - id: preset-codemode
+         name: '@deepseek-ai/dsh-agent-preset'
+         config:
+           id: codemode
+           name: "Code Mode"
+           description: "Standard tools stay native; MCP and out-of-preset tools move into code_run programs."
+           order: 5
+           plugins:
+             # … copied from the package's cordis.patch.yml …
+             - id: root-codemode
+               name: 'dsh-codemode'
+               config:
+                 staticCatalog: true
+   ```
+
+3. **Do not** add `dsh-codemode` to `dsh.profile.bundles`. As a bundle it mounts as a
+   profile-root plugin and gives every session (standard included) a `code_run`.
+
+4. Restart DSH and pick **Code Mode** when creating a session.
 
 ## Configuration
 
-`cordis.patch.yml` mounts the preset; edit the `codemode` row's `config` to change
-behaviour (omit a key, or set it to `null`, to take the default):
+Set under `root-codemode.config`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nativeScope` | `true` | Mask every tool the registry does not resolve from this preset's own scope (MCP, profile-level plugins, per-agent tool sets) |
-| `hiddenPrefixes` | `['mcp__']` | Additional tool-name prefixes stripped from the request surface |
-| `nativeTools` | `[]` | Exceptions: these names always stay native (`run_code` and `runToolName` always do) |
-| `hiddenTools` | `[]` | Exceptions: these names are always masked |
-| `metaTools` | `[list, search, describe, debug]` | Discovery tool names; the first doubles as the codemode marker |
-| `runToolName` | `code_run` | Name of this package's transport tool (the reserved `run_code` is unavailable) |
-| `searchLimit` | `8` | Default rows returned by `code_tools_search` |
-| `maxDescriptionChars` | `240` | Truncation length for descriptions in listings |
-| `staticCatalog` | `true` | Render a **static catalog** of the masked tools (name + parameter keys + one-line description) into the Code Mode section. The model calls `tools.<name>(...)` directly instead of searching first; full schemas are still fetched on demand with `code_tools_describe`. Set `false` for the old namespace-count-only surface |
-| `catalogLimit` | `60` | Maximum rows in the static catalog; the remainder is pointed to list / search |
-| `catalogParamKeys` | `true` | List parameter key names in the catalog (full JSON schemas are never included) |
-| `maxParallelSubCalls` | `10` | Concurrent read-only sub-calls allowed inside one program |
-| `guard` | `true` | Reject model-direct calls to masked tools |
-| `sdkSection` | `true` | Inject / replace the Code Mode section |
-| `debug` | `true` | Register the `code_debug` tool |
+| `nativeScope` | `true` | Mask by scope: global layer (MCP, profile plugins) and agent layer (per-Agent tool sets) |
+| `hiddenPrefixes` | `['mcp__']` | Extra name-prefix masking |
+| `nativeTools` | `[]` | Always-native names (`code_run` is always native) |
+| `hiddenTools` | `[]` | Always-masked names |
+| `metaTools` | `[code_tools_list, code_tools_search, code_tools_describe, code_debug]` | Discovery tools; program-only |
+| `runToolName` | `code_run` | Program transport name; `run_code` is reserved |
+| `staticCatalog` | `true` | Render the masked-tool catalog into the system prompt |
+| `catalogLimit` | `60` | Max catalog rows before falling back to list/search |
+| `catalogParamKeys` | `true` | Show parameter keys in the catalog (schemas never enter the request) |
+| `searchLimit` | `8` | Default `code_tools_search` rows |
+| `maxDescriptionChars` | `240` | Description truncation |
+| `maxParallelSubCalls` | `10` | Concurrent read-only sub-calls per program |
+| `guard` | `true` | Deny model-direct calls to masked names |
+| `sdkSection` | `true` | Inject the Code Mode section |
+| `debug` | `true` | Register `code_debug` |
 
-## Uninstall
+## Calling tools from a program
 
-```powershell
-dsh plugin --profile desktop remove dsh-codemode
+```js
+// always pass an object, even when empty; a bare tools.foo() is rejected
+const hits = await tools.code_tools_list({})
+
+// full schema
+const schema = await tools.code_tools_describe({ name: 'mcp__okx__market_get_ticker' })
+
+// call a masked tool
+const ticker = await tools.mcp__okx__market_get_ticker({ instId: 'BTC-USDT' })
+
+// output: console.log or a final expression
+console.log(ticker)
 ```
 
-The preset row lives in this bundle's patch layer and disappears with the package.
-Nothing outside the profile was ever modified.
+Rules:
+
+- One object argument per call; use `{}` for no parameters, or the runtime rejects it
+  with `binding arguments must be lossless JSON`.
+- Only `function-body` programs accept a top-level `return`; `repl` / `scoped-repl` /
+  `script` use a final expression or `console.log`.
+- Sub-calls keep the full policy, approval, and timeout pipeline but are **not written
+  to the session log** and cannot be replayed.
+- No program-level sandbox escalation; each sub-call follows the standing policy.
 
 ## Limitations
 
-- **The scope attribution leans on one DSH internal.** The registry exposes no
-  "which scope registered this tool" API, so this package reads the tag
-  `@deepseek-ai/dsh-scope` writes onto a scoped context (by symbol description,
-  `dsh.scope`) and then decides ownership through the public
-  `ctx.tools.get(name, scope)` (`lib/scope.js`). When the tag is absent — this
-  package mounted at the host level rather than inside a preset — the scope rule
-  goes inert, one warn is logged, and only the name rules apply, so nothing is
-  masked by mistake.
-- **A name nobody attributes stays native.** A schema contributed by another prompt
-  provider is in no registry layer, so no rule owns it and it keeps its place in
-  the request; only tools whose ownership the registry confirms are masked.
-  Since `0.3.x` there is one extra constraint: an executor's `describe()` does not
-  receive the calling agent's scope, so **its input set is the agent view** — a
-  name resolved by neither the global nor the preset view can only have been
-  registered below the preset (the agent layer), and is judged on that basis
-  (`resolveCatalogView`). That is more precise than the old hook because it reads
-  the exact definition set the registry handed over.
-- **A plugin row inside the preset counts as standard.** The question answered is
-  "did this preset register it?", not "does DSH ship it?": adding a row to
-  `cordis.patch.yml` keeps its tools native like the standard ones (use
-  `hiddenTools` to mask them), while anything installed at the profile level
-  (`dsh plugin add`) lands in the global or agent layer and is masked
-  automatically.
-- **`0.3.x` carries a real `@deepseek-ai/dsh-tool-executor-native` dependency.**
-  The executor has to actually run tools, and a profile plugin cannot resolve the
-  host's kernel packages, so this package installs that executor and uses it
-  against the host registry (verified across two independent module graphs). It
-  costs ~19 extra packages / 6.6 MB. Execution is still delegated to it: this
-  package never re-implements pre-policy, approval, around-dispatch, or
-  post-execute, because a hand-written pipeline is exactly how a plugin silently
-  drops policy.
-- **The sub-call scheduler is implemented here.** The built-in transport joins the
-  agent loop's scheduler through the private `TOOL_RUNTIME_SCHEDULER`; this package
-  reproduces the same observable contract from a definition's
-  `isConcurrencySafe` (`exclusive` serialises as a barrier, `parallel` is
-  capped at `maxParallelSubCalls`). The difference: this pool orders sub-calls
-  **within one program only**, never relative to other tool calls in the same
-  model step.
-- **No program-level sandbox escalation.** The built-in
-  `sandbox_permissions` / `justification` rest on a module-private approval helper,
-  so this package does not expose them; programs always run under the standing
-  policy, while each **sub-call** still gets the built-in policy and approval
-  pipeline.
-- **Sub-calls write no session log.** `ctx.tools.execute()` only emits the
-  `tools/result` event; the `tool/result` session entry is appended by the agent
-  loop for the calls it scheduled itself, and nothing subscribes to write one for
-  a program's sub-calls. The built-in transport additionally writes
-  `tool/ptc-dispatch` / `tool/ptc-dispatch-start` pairing events; this one does
-  not — so a program run leaves no replayable record of its sub-calls.
-- Sandbox, timeout caps, and output caps are the PTC runtime's, identical to the
-  shipped `ptc` preset; `timeoutMs` is clamped and timed by the runtime, and this
-  package only forwards it.
-- If a deployment sets `persona` to `complete: true`, `system-prompt` restores that
-  complete section after the waterfall and the injected Code Mode section is
-  dropped. The default configuration does not trigger this.
+- **Scope attribution depends on DSH's `dsh.scope` tag.** Without a readable tag
+  (host-level mount), it degrades to name rules plus global-layer masking only.
+- **The static catalog is not free.** It saves an order of magnitude over full
+  schemas, but still costs prompt tokens; use `staticCatalog: false` for a
+  namespace-count-only surface.
+- **Discovery is lexical.** `code_tools_search` does not do semantic recall; the
+  static catalog exists to avoid relying on it alone. Upstream PR #1's hybrid
+  ranking is not merged here.
+- Built on the DSH 0.3.x root registry and PTC runtime; re-verify on DSH upgrades.
 
-## Development docs
+## Version lines
 
-Architecture, the retained-environment lifecycle, verification, and the upgrade
-procedure live in [docs/internals.en.md](./docs/internals.en.md).
+| Plugin | Target DSH | Seam |
+|---|---|---|
+| `0.4.x` (this repo) | **0.3.0-rc.1 and later** | custom root registry (`ctx.tools.setRoot`) + own `code_run` |
+| `0.3.x` (upstream history) | 0.2.2-rc.5 | bundled `ToolExecutor` (`ctx.tools.setExecutor`) |
+| `0.2.x` (upstream history) | 0.2.1 line | preset `mode: native` + `system-prompt/assemble` |
+
+## Development
+
+```powershell
+node --test                                    # unit tests
+node tools/gen-preset.mjs <standard.patch.yml> # regenerate cordis.patch.yml
+```
+
+See [docs/internals.md](./docs/internals.md) for internals.
+
+## License
+
+MIT
